@@ -69,40 +69,57 @@ class LeadContactController extends AccountBaseController
         abort_403(!in_array($viewPermission, ['all', 'added', 'owned', 'both']));
 
         if (!request()->ajax()) {
-            $this->categories = LeadCategory::query()->select('id', 'category_name')->orderBy('category_name')->get();
-            $this->companyCategories = CompanyCategory::query()->select('id', 'name')->orderBy('name')->get();
-            $this->businessNames = Lead::query()
+            $companyId = company()->id;
+            $filterCacheTtl = now()->addMinutes(10);
+
+            $this->categories = Cache::remember("lead_filter_categories_{$companyId}", $filterCacheTtl, fn () => LeadCategory::query()
+                ->select('id', 'category_name')
+                ->orderBy('category_name')
+                ->get());
+            $this->companyCategories = Cache::remember("lead_filter_company_categories_{$companyId}", $filterCacheTtl, fn () => CompanyCategory::query()
+                ->select('id', 'name')
+                ->orderBy('name')
+                ->get());
+            $this->businessNames = Cache::remember("lead_filter_business_names_{$companyId}", $filterCacheTtl, fn () => Lead::query()
+                ->where('company_id', $companyId)
                 ->whereNotNull('company_name')
                 ->where('company_name', '!=', '')
                 ->select('company_name')
                 ->distinct()
                 ->orderBy('company_name')
-                ->pluck('company_name');
-            $this->businessAreas = CompanyArea::query()
+                ->pluck('company_name'));
+            $this->businessAreas = Cache::remember("lead_filter_business_areas_{$companyId}", $filterCacheTtl, fn () => CompanyArea::query()
+                ->where('company_id', $companyId)
                 ->select('name')
                 ->distinct()
                 ->orderBy('name')
-                ->pluck('name');
-            $this->sources = LeadSource::query()->select('id', 'type')->orderBy('type')->get();
-            $this->statuses = LeadStatus::query()->select('id', 'type', 'label_color', 'priority', 'default')->orderBy('priority')->get();
-            $this->employees = User::allEmployees();
-            $this->assignableEmployees = User::allEmployees(null, true, null, company()->id);
+                ->pluck('name'));
+            $this->sources = Cache::remember("lead_filter_sources_{$companyId}", $filterCacheTtl, fn () => LeadSource::query()
+                ->select('id', 'type')
+                ->orderBy('type')
+                ->get());
+            $this->statuses = Cache::remember("lead_filter_statuses_{$companyId}", $filterCacheTtl, fn () => LeadStatus::query()
+                ->select('id', 'type', 'label_color', 'priority', 'default')
+                ->orderBy('priority')
+                ->get());
+            $this->employees = Cache::remember("lead_filter_employees_{$companyId}_{$this->user->id}", $filterCacheTtl, fn () => User::allEmployees());
+            $this->assignableEmployees = Cache::remember("lead_filter_assignable_employees_{$companyId}_{$this->user->id}", $filterCacheTtl, fn () => User::allEmployees(null, true, null, $companyId));
             $this->canBulkAssignLead = $this->canManageLeadAssignment();
             $this->leadCountries = collect(countries())->sortBy('nicename')->values();
-            $this->leadStates = Lead::query()
-                ->where('company_id', company()->id)
+            $this->leadStates = Cache::remember("lead_filter_states_{$companyId}", $filterCacheTtl, fn () => Lead::query()
+                ->where('company_id', $companyId)
                 ->whereNotNull('state')
                 ->where('state', '!=', '')
                 ->distinct()
                 ->orderBy('state')
-                ->pluck('state');
-            $this->leadDistricts = Lead::query()
-                ->where('company_id', company()->id)
+                ->pluck('state'));
+            $this->leadDistricts = Cache::remember("lead_filter_districts_{$companyId}", $filterCacheTtl, fn () => Lead::query()
+                ->where('company_id', $companyId)
                 ->whereNotNull('district')
                 ->where('district', '!=', '')
                 ->distinct()
                 ->orderBy('district')
-                ->pluck('district');
+                ->pluck('district'));
         }
 
         return $dataTable->render('lead-contact.index', $this->data);
