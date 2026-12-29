@@ -13,6 +13,7 @@ use App\Models\UserActivity;
 use App\Models\ProjectTimeLog;
 use App\Models\ProjectActivity;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Cache;
 use App\Traits\UniversalSearchTrait;
 use Illuminate\Support\Facades\Route;
 
@@ -73,16 +74,19 @@ class AccountBaseController extends Controller
 
         $this->viewTimelogPermission = user()->permission('view_timelogs');
 
-        $this->activeTimerCount = ProjectTimeLog::whereNull('end_time')
-            ->doesntHave('activeBreak')
-            ->join('users', 'users.id', 'project_time_logs.user_id')
-            ->select('project_time_logs.id');
+        $activeTimerCacheKey = 'active_timer_count_' . company()->id . '_' . user()->id . '_' . $this->viewTimelogPermission . '_' . manage_active_timelogs();
+        $this->activeTimerCount = Cache::remember($activeTimerCacheKey, now()->addSeconds(5), function () {
+            $query = ProjectTimeLog::whereNull('end_time')
+                ->doesntHave('activeBreak')
+                ->join('users', 'users.id', 'project_time_logs.user_id')
+                ->select('project_time_logs.id');
 
-        if ($this->viewTimelogPermission != 'all' && manage_active_timelogs() != 'all') {
-            $this->activeTimerCount->where('project_time_logs.user_id', user()->id);
-        }
+            if ($this->viewTimelogPermission != 'all' && manage_active_timelogs() != 'all') {
+                $query->where('project_time_logs.user_id', user()->id);
+            }
 
-        $this->activeTimerCount = $this->activeTimerCount->count();
+            return $query->count();
+        });
 
         $this->selfActiveTimer = ProjectTimeLog::selfActiveTimer();
 
@@ -113,8 +117,16 @@ class AccountBaseController extends Controller
         setlocale(LC_TIME, $locale . '_' . mb_strtoupper($companyLocale));
 
         $this->user = $user;
-        $this->unreadNotificationCount = $this->user->unreadNotifications()->count();
-        $this->stickyNotes = $this->user->sticky;
+        $this->unreadNotificationCount = Cache::remember(
+            'unread_notification_count_' . $this->user->id,
+            now()->addSeconds(5),
+            fn () => $this->user->unreadNotifications()->count()
+        );
+        $this->stickyNotes = Cache::remember(
+            'sticky_notes_' . $this->user->id,
+            now()->addSeconds(15),
+            fn () => $this->user->sticky
+        );
 
         $this->worksuitePlugins = worksuite_plugins();
 
