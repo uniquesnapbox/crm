@@ -111,6 +111,21 @@ class DashboardController extends AccountBaseController
             || $this->sidebarUserPermissions['view_finance_dashboard'] == 4) {
 
             $tab = request('tab');
+            $dashboardCacheKey = 'rendered_advanced_dashboard_' . company()->id . '_' . user()->id . '_' . sha1(json_encode([
+                'tab' => $tab ?: 'overview',
+                'startDate' => request('startDate'),
+                'endDate' => request('endDate'),
+                'pipelineId' => request('pipelineId'),
+                'locale' => user()->locale,
+            ]));
+
+            if (!request()->ajax()) {
+                $cachedDashboard = Cache::get($dashboardCacheKey);
+
+                if ($cachedDashboard !== null) {
+                    return response($cachedDashboard, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+                }
+            }
 
             switch ($tab) {
             case 'project':
@@ -170,7 +185,13 @@ class DashboardController extends AccountBaseController
                 $this->activeTab = $tab ?: 'overview';
             }
 
-            return view('dashboard.admin', $this->data);
+            $dashboardHtml = view('dashboard.admin', $this->data)->render();
+
+            if (!request()->ajax()) {
+                Cache::put($dashboardCacheKey, $dashboardHtml, now()->addSeconds(60));
+            }
+
+            return response($dashboardHtml, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
         }
     }
 

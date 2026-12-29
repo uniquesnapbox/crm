@@ -49,6 +49,15 @@ trait EmployeeDashboard
         $companyId = company()->id;
         $today = now(company()->timezone)->toDateString();
         $dashboardCacheTtl = now()->addSeconds(60);
+        $renderedDashboardCacheKey = 'rendered_employee_dashboard_' . $companyId . '_' . $user->id . '_' . $today;
+
+        if (!request()->ajax() && !request('start') && !request('end')) {
+            $cachedDashboard = Cache::get($renderedDashboardCacheKey);
+
+            if ($cachedDashboard !== null) {
+                return response($cachedDashboard, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+            }
+        }
 
         $completedTaskColumn = TaskboardColumn::completeColumn();
         $showClockIn = Cache::remember('attendance_setting_' . $companyId, now()->addMinutes(1), fn() => AttendanceSetting::first());
@@ -571,7 +580,13 @@ trait EmployeeDashboard
             }
         }
 
-        return view('dashboard.employee.index', $this->data);
+        $dashboardHtml = view('dashboard.employee.index', $this->data)->render();
+
+        if (!request()->ajax() && !request('start') && !request('end')) {
+            Cache::put($renderedDashboardCacheKey, $dashboardHtml, $dashboardCacheTtl);
+        }
+
+        return response($dashboardHtml, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
     }
 
     public function clockInModal()
